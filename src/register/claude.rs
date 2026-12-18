@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use log::{debug, warn};
@@ -165,30 +165,50 @@ fn run_claude(args: &[String]) -> Result<()> {
 
 /// The path a Claude Code `target` writes to, used by `status` for READ-ONLY
 /// presence detection (writes always go through the `claude` CLI above):
-///   - `user`    -> `$CLAUDE_CONFIG_DIR/.claude.json`, else `$HOME/.claude.json`
+///   - `user`    -> see [`user_config_path`]
 ///   - `project` -> `./.mcp.json`
 pub(crate) fn config_path(target: Target) -> Result<PathBuf> {
     match target {
         Target::User => {
-            if let Ok(dir) = std::env::var("CLAUDE_CONFIG_DIR") {
-                let path = PathBuf::from(dir);
-                if path.is_absolute() {
-                    return Ok(path.join(".claude.json"));
-                }
-                warn!(
-                    "config_path: CLAUDE_CONFIG_DIR={} is not absolute; ignoring it and falling back to $HOME/.claude.json",
-                    path.display()
-                );
-            }
-            dirs::home_dir()
-                .map(|h| h.join(".claude.json"))
-                .ok_or_else(|| Error::ConfigPath {
-                    what: "claude code user".to_string(),
-                })
+            let config_dir = std::env::var("CLAUDE_CONFIG_DIR")
+                .ok()
+                .map(PathBuf::from)
+                .and_then(|dir| {
+                    if dir.is_absolute() {
+                        Some(dir)
+                    } else {
+                        warn!(
+                            "config_path: CLAUDE_CONFIG_DIR={} is not absolute; ignoring it and falling back to $HOME",
+                            dir.display()
+                        );
+                        None
+                    }
+                });
+            user_config_path(config_dir.as_deref(), dirs::home_dir().as_deref()).ok_or_else(|| Error::ConfigPath {
+                what: "claude code user".to_string(),
+            })
         }
         Target::Project => Ok(PathBuf::from(".mcp.json")),
         Target::Desktop => unreachable!("desktop target uses desktop::config_path"),
     }
+}
+
+/// The file Claude Code keeps user-scope MCP servers in, which is the file `claude mcp add-json`
+/// writes. Claude Code keeps using a legacy `<config dir>/.config.json` for as long as it exists,
+/// where the config dir is `$CLAUDE_CONFIG_DIR` or `~/.claude`. With no legacy file the config
+/// lives in `<$CLAUDE_CONFIG_DIR or $HOME>/.claude.json`. Measured against `claude mcp add-json`
+/// with an isolated `CLAUDE_CONFIG_DIR`: a dir holding `.config.json` got no `.claude.json`.
+///
+/// `None` when neither a config dir nor a home dir is known.
+pub(crate) fn user_config_path(config_dir: Option<&Path>, home: Option<&Path>) -> Option<PathBuf> {
+    let legacy_dir = config_dir
+        .map(Path::to_path_buf)
+        .or_else(|| home.map(|h| h.join(".claude")))?;
+    let legacy = legacy_dir.join(".config.json");
+    if legacy.exists() {
+        return Some(legacy);
+    }
+    Some(config_dir.or(home)?.join(".claude.json"))
 }
 
 #[cfg(test)]

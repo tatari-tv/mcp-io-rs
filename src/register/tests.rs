@@ -509,11 +509,12 @@ mod contract {
             crate::register::claude::config_path(Target::User).unwrap(),
             dir.path().join(filename)
         );
-        unsafe { std::env::remove_var("CLAUDE_CONFIG_DIR") };
-        assert!(
-            crate::register::claude::config_path(Target::User)
-                .unwrap()
-                .ends_with(filename)
+        // With no config dir the file falls back to $HOME. A temp home keeps this off the real
+        // one, which may hold a legacy `~/.claude/.config.json`.
+        let home = TempDir::new().unwrap();
+        assert_eq!(
+            crate::register::claude::user_config_path(None, Some(home.path())),
+            Some(home.path().join(filename))
         );
 
         match prior {
