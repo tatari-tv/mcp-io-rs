@@ -124,15 +124,67 @@ fn test_user_config_path_honors_env() {
     unsafe { std::env::set_var("CLAUDE_CONFIG_DIR", dir.path()) };
     assert_eq!(config_path(Target::User).unwrap(), dir.path().join(".claude.json"));
 
-    unsafe { std::env::remove_var("CLAUDE_CONFIG_DIR") };
-    // Falls back to $HOME/.claude.json.
-    assert!(config_path(Target::User).unwrap().ends_with(".claude.json"));
-
     match prior {
         Some(v) => unsafe { std::env::set_var("CLAUDE_CONFIG_DIR", v) },
         None => unsafe { std::env::remove_var("CLAUDE_CONFIG_DIR") },
     }
     drop(guard);
+}
+
+#[test]
+fn test_user_config_path_prefers_the_legacy_file_in_the_config_dir() {
+    let dir = tempfile::TempDir::new().unwrap();
+    std::fs::write(dir.path().join(".config.json"), "{}").unwrap();
+    assert_eq!(
+        user_config_path(Some(dir.path()), None),
+        Some(dir.path().join(".config.json"))
+    );
+}
+
+#[test]
+fn test_user_config_path_without_a_legacy_file_uses_dot_claude_json_in_the_config_dir() {
+    let dir = tempfile::TempDir::new().unwrap();
+    assert_eq!(
+        user_config_path(Some(dir.path()), None),
+        Some(dir.path().join(".claude.json"))
+    );
+}
+
+#[test]
+fn test_user_config_path_checks_dot_claude_under_home_for_a_legacy_file() {
+    let home = tempfile::TempDir::new().unwrap();
+    std::fs::create_dir(home.path().join(".claude")).unwrap();
+    std::fs::write(home.path().join(".claude/.config.json"), "{}").unwrap();
+    assert_eq!(
+        user_config_path(None, Some(home.path())),
+        Some(home.path().join(".claude/.config.json"))
+    );
+}
+
+#[test]
+fn test_user_config_path_without_a_legacy_file_uses_dot_claude_json_in_home() {
+    let home = tempfile::TempDir::new().unwrap();
+    assert_eq!(
+        user_config_path(None, Some(home.path())),
+        Some(home.path().join(".claude.json"))
+    );
+}
+
+#[test]
+fn test_user_config_path_ignores_a_legacy_file_under_home_when_the_config_dir_is_set() {
+    let home = tempfile::TempDir::new().unwrap();
+    std::fs::create_dir(home.path().join(".claude")).unwrap();
+    std::fs::write(home.path().join(".claude/.config.json"), "{}").unwrap();
+    let dir = tempfile::TempDir::new().unwrap();
+    assert_eq!(
+        user_config_path(Some(dir.path()), Some(home.path())),
+        Some(dir.path().join(".claude.json"))
+    );
+}
+
+#[test]
+fn test_user_config_path_is_none_without_a_config_dir_or_home() {
+    assert_eq!(user_config_path(None, None), None);
 }
 
 #[test]
