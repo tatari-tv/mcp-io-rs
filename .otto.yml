@@ -9,7 +9,7 @@ tasks:
     help: "Run whitespace and convention linting"
     bash: |
       set -euo pipefail
-      whitespace -r
+      whitespace -r --check
       echo ""
       echo "=== Deny _variable binding pattern ==="
       if grep -rn --include='*.rs' -P '(\blet\s+(mut\s+)?|[(,]\s*|\|\s*|\bfor\s+)_[a-zA-Z]' src/; then
